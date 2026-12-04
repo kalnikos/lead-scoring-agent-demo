@@ -26,6 +26,7 @@ except Exception:
     pass
 
 import storage  # noqa: E402
+from sample_generator import generate as generate_sample  # noqa: E402
 import ui  # noqa: E402
 from agent import MAX_ROWS_PER_RUN, run_agent  # noqa: E402
 from scorers import get_scorer  # noqa: E402
@@ -254,16 +255,17 @@ def page_import():
                "Emails already in your list are skipped.")
 
     if st.session_state.get("import_df") is None and not st.session_state.get("last_import"):
-        st.markdown('<div class="empty"><b>Drop a file below, or try the sample</b>'
-                    'The sample has 14 made-up leads, including duplicates and spam, '
-                    'so you can watch the agent sort them in a few seconds.</div>', unsafe_allow_html=True)
+        st.markdown('<div class="empty"><b>Drop a file below, or generate sample leads</b>'
+                    'Every click makes a fresh batch of about 12 made-up leads, including a duplicate, '
+                    'a missing email and spam, so you can watch the agent sort them in a few seconds.</div>',
+                    unsafe_allow_html=True)
         st.write("")
 
     c = st.columns([3, 1], vertical_alignment="bottom")
     up = c[0].file_uploader("File", type=["csv", "xlsx"], label_visibility="collapsed")
-    if c[1].button("Use sample file", type="primary", width="stretch"):
-        st.session_state.import_name = "sample_import.csv"
-        st.session_state.import_df = pd.read_csv("sample_import.csv")
+    if c[1].button("Generate sample leads", type="primary", width="stretch"):
+        st.session_state.import_name = f"sample_{datetime.now().strftime('%H%M%S')}.csv"
+        st.session_state.import_df = generate_sample(storage.get_leads())
         st.session_state.last_import = None
     elif up is not None and st.session_state.get("import_name") != up.name:
         st.session_state.import_name = up.name
@@ -316,8 +318,11 @@ def page_import():
             statuses.append("New")
     n_new = statuses.count("New")
 
-    st.markdown(f"**{st.session_state.import_name}** · {len(raw)} rows · "
-                f"**{n_new} new** · {len(raw) - n_new} will be skipped")
+    h = st.columns([4, 1], vertical_alignment="center")
+    h[0].markdown(f"**{st.session_state.import_name}** · {len(raw)} rows · "
+                  f"**{n_new} new** · {len(raw) - n_new} will be skipped")
+    h[1].download_button("Download this file", st.session_state.import_df.to_csv(index=False).encode("utf-8"),
+                         st.session_state.import_name, "text/csv", width="stretch")
     preview = raw.assign(Status=statuses)[["name", "company", "email", "Status"]].rename(columns=str.capitalize)
     st.dataframe(preview.style.map(lambda v: "color:#047857;font-weight:600" if v == "New" else "color:#92400E",
                                    subset=["Status"]),
