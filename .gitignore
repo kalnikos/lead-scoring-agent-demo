@@ -1,0 +1,16 @@
+# secrets
+.env
+.streamlit/secrets.toml
+
+# real lead data and logs never go in git
+data/
+logs/
+*.xlsx
+!sample_*.xlsx
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.DS_Store
