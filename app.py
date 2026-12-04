@@ -163,16 +163,14 @@ def page_leads():
         "Why": view.reason,
         "Email": view.email,
     })
-    styled = (table.style
-              .map(ui.score_cell_css, subset=["Score"])
-              .map(lambda v: "color:#047857;font-weight:600" if v.startswith("✓") else "color:#374151",
-                   subset=["Status"]))
+    styled = table.style.map(
+        lambda v: "color:#047857;font-weight:600" if v.startswith("✓") else "color:#374151", subset=["Status"])
 
     event = st.dataframe(
         styled, hide_index=True, width="stretch", on_select="rerun", selection_mode="multi-row",
         key=f"leads_table_{st.session_state.table_key}",
         column_config={
-            "Score": st.column_config.NumberColumn("Score", width=70),
+            "Score": st.column_config.ProgressColumn("Score", min_value=0, max_value=5, format="%d", width=120),
             "Status": st.column_config.TextColumn("Status", width=110),
             "Why": st.column_config.TextColumn("Why this score", width=320),
         },
