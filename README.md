@@ -109,6 +109,21 @@ APP_PASSWORD = "..."
 
 Set a monthly spend limit in your AI provider's console before turning AI mode on in a public app.
 
+## Current security status
+
+This is a **demo**. It is fine for made-up leads and **not ready for real customer data**:
+
+| Area | Today |
+|---|---|
+| Login | None by default. Optional single shared password (`APP_PASSWORD`) |
+| Who did what | Not recorded |
+| Data | Shared by every visitor, stored unencrypted in a local SQLite file |
+| Uploads | Type limited to CSV/XLSX and 25 rows per run; no size or content checks beyond that |
+| Abuse limits | None (no rate limiting) |
+| AI mode | Off by default; if switched on, anyone with the link can trigger paid API calls |
+
+What it already does right: secrets live outside the code (`.env` / Streamlit Secrets), lead data and logs are kept out of Git, the agent has no access to email, CRMs or the web, and in AI mode only the minimum fields are sent.
+
 ## Going to production
 
 The demo is built to show the flow. Before real leads go through it, this needs to change:
@@ -120,35 +135,50 @@ The demo is built to show the flow. Before real leads go through it, this needs 
 - Keep `leads.email` unique (that is what blocks duplicates) and add indexes on `score` and `contacted`.
 
 ### 2. Access and accounts
-- **Real login** (e.g. Microsoft / Google sign-in, or the client's SSO) instead of the shared `APP_PASSWORD`.
+- Real user accounts instead of the shared demo (details in **Security** below).
 - Record **who** marked a lead as contacted, and **when**.
-- Separate data per client or team if more than one company uses it.
+- Separate data per client or team if more than one company uses it, so one team can never see another's leads.
 
-### 3. Personal data (UK GDPR)
+### 3. Security
+- **Authentication**: company sign-in (Microsoft Entra ID / Google Workspace, SSO) with MFA; no shared passwords. Sessions time out.
+- **Roles**: e.g. *viewer* (see leads), *sales* (mark contacted), *admin* (import, settings, delete data). Check the role on the server for every action, not just by hiding buttons.
+- **Audit log**: who imported, viewed, changed or exported what, and when. Kept separately and not editable by normal users.
+- **Upload hardening**: file size limit, strict column checks, reject macros and odd encodings, scan uploads, and treat every cell as text.
+- **Export safety (CSV injection)**: cells starting with `=`, `+`, `-` or `@` can run as formulas when opened in Excel. Prefix them with `'` on export.
+- **Prompt injection**: a lead's message is untrusted text. It is already wrapped as data and the model can only answer through one fixed tool. Keep it that way, never give the agent tools that act (send email, update CRM), and add a check for messages that try to give instructions.
+- **Rate limiting and cost caps**: limit runs per user per hour, plus a hard monthly spend limit at the AI provider. Alert on unusual usage.
+- **Encryption**: HTTPS only (the host provides it); database encrypted at rest; backups encrypted.
+- **Secrets**: keys in the host's secret store or a vault, separate keys for test and production, rotated regularly, never logged.
+- **Network**: database not reachable from the public internet; only the app can connect to it.
+- **Dependencies**: pin versions, turn on GitHub Dependabot and secret scanning, update monthly.
+- **Logs without personal data**: log IDs and decisions, not full messages or contact details.
+- **Before go-live**: a short security review or penetration test, and a written incident plan (who to tell, and how fast, if data leaks).
+
+### 4. Personal data (UK GDPR)
 - Leads are personal data. Agree the **lawful basis** and a **retention period** with the client (e.g. delete or anonymise unconverted leads after 12 months) and automate it.
 - Sign the AI provider's **data processing agreement** and use an account where API data is **not used for training**.
 - Keep the current rule of sending the AI **only what it needs** (company, size, message, email domain), never names or phone numbers.
 - Logs should not hold more personal data than needed; give them their own retention period.
 - Support **deleting one person's data** on request (all tables).
 
-### 4. Hosting
+### 5. Hosting
 - Move off the free tier to an **always-on host** (Streamlit in Snowflake, Render paid, Azure App Service, AWS, etc.) so there is no sleep and no data wiped on restart.
 - Keep API keys in the host's **secret store**, never in code or Git.
 - Put the database and app in the **same region**.
 
-### 5. Getting leads in automatically
+### 6. Getting leads in automatically
 - Replace manual Excel uploads with a **scheduled or event-driven pull** from where leads arrive (CRM, web form, inbox), read-only.
 - Keep the import page for one-off files.
 - Optional: alert the team (email / Slack / Teams) when a **5** comes in.
 
-### 6. AI scoring
+### 7. AI scoring
 - Switch `SCORER_MODE=llm` and write the client's real **scoring criteria** into `SCORING_CRITERIA` (or a settings page).
 - **Test before trusting it**: score 50–100 past leads whose outcome is known and compare with what actually converted. Adjust the criteria until the ranking matches reality.
 - **Cost controls**: monthly spend limit in the provider console, `MAX_ROWS_PER_RUN`, a small/fast model by default.
 - Keep the **schema check, single retry and human-review flag** exactly as they are.
 - Record the **model name and criteria version** with every score, so changes can be traced.
 
-### 7. Reliability
+### 8. Reliability
 - **Automated tests** for the duplicate check, the validator and the mock scorer, run on every push (GitHub Actions).
 - **Error monitoring** (e.g. Sentry) and an alert if a run fails or the AI provider is down. Leads should still be saved and marked "needs review" in that case.
 - Process large imports in the background instead of in the web request.
