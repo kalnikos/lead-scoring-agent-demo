@@ -9,6 +9,7 @@ In production this file is replaced by a real database (see README).
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 from contextlib import contextmanager
@@ -19,14 +20,14 @@ import pandas as pd
 DB_PATH = os.getenv("DB_PATH", "data/demo.db")
 
 LEAD_COLUMNS = ["score", "name", "company", "email", "company_size", "message", "category",
-                "reason", "received", "contacted", "status", "run_id"]
+                "reason", "signals", "received", "contacted", "status", "run_id"]
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS leads (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     email TEXT NOT NULL UNIQUE,
     name TEXT, company TEXT, company_size TEXT, message TEXT,
-    category TEXT, score INTEGER, reason TEXT,
+    category TEXT, score INTEGER, reason TEXT, signals TEXT,
     received TEXT, contacted INTEGER DEFAULT 0, status TEXT, run_id TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
@@ -55,11 +56,19 @@ def _conn():
 def init_db() -> None:
     with _conn() as con:
         con.executescript(SCHEMA)
+        cols = [r[1] for r in con.execute("PRAGMA table_info(leads)")]
+        if "signals" not in cols:  # older demo databases
+            con.execute("ALTER TABLE leads ADD COLUMN signals TEXT")
 
 
 def _set_meta(con, key: str, value: str) -> None:
     con.execute("INSERT INTO meta(key, value) VALUES(?, ?) "
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
+
+
+def set_meta(key: str, value: str) -> None:
+    with _conn() as con:
+        _set_meta(con, key, value)
 
 
 def get_meta(key: str, default: str = "") -> str:
@@ -74,6 +83,7 @@ def get_leads() -> pd.DataFrame:
     df = df.fillna("")
     df["contacted"] = df["contacted"].astype(bool)
     df["score"] = pd.to_numeric(df["score"], errors="coerce").fillna(0).astype(int)
+    df["signals"] = df["signals"].map(lambda v: json.loads(v) if v else [])
     return df
 
 
@@ -88,9 +98,10 @@ def save_run(out: dict) -> None:
         for r in out.get("results", []):
             con.execute(
                 "INSERT OR IGNORE INTO leads (email, name, company, company_size, message, category, "
-                "score, reason, received, contacted, status, run_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                "score, reason, signals, received, contacted, status, run_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (r["email"], str(r.get("name", "")), str(r.get("company", "")), str(r.get("company_size", "")),
                  str(r.get("message", "")), r["category"], int(r["score"]), r["reason"],
+                 json.dumps(r.get("signals", []), ensure_ascii=False),
                  str(r.get("received", "")), int(bool(r.get("contacted"))), r.get("status", "ok"), out["run_id"]),
             )
         con.executemany(
@@ -98,6 +109,7 @@ def save_run(out: dict) -> None:
             [(out["run_id"], e["time"], e["step"], e["detail"], e.get("email", "")) for e in out.get("log", [])],
         )
         _set_meta(con, "last_run", out["run_id"])
+        _set_meta(con, "last_counts", json.dumps(out.get("counts", {})))
 
 
 def set_contacted(email: str, contacted: bool) -> None:

@@ -30,54 +30,60 @@ def _company_size(lead: dict) -> int:
     return max(nums) if nums else 0
 
 
+def _found(message: str, words) -> list[str]:
+    return [w for w in words if w in message]
+
+
 def mock_score(lead: dict) -> dict:
-    """Rule-based stand-in for the AI. Deterministic, so the demo looks sensible."""
+    """Rule-based stand-in for the AI. Deterministic, so the demo looks sensible.
+
+    Also returns `signals`: which rule fired, how many points it gave and which
+    words in the message triggered it (the app highlights those words).
+    """
     email = str(lead.get("email") or "").lower()
     company = str(lead.get("company") or "").strip()
     message = str(lead.get("message") or "").lower()
     size = _company_size(lead)
 
-    score = 1
-    reasons = []
-
     has_company = bool(company) and company.lower() not in ("none", "n/a", "-", "no company", "unknown")
     personal_email = any(d in email for d in PERSONAL_DOMAINS)
-    buying = any(w in message for w in BUYING_WORDS)
-    referral = any(w in message for w in REFERRAL_WORDS)
+    buying = _found(message, BUYING_WORDS)
+    referral = _found(message, REFERRAL_WORDS)
+    partner = _found(message, PARTNER_WORDS)
+    interest = _found(message, INTEREST_WORDS)
     too_short = len(message.strip()) < 15
 
+    score = 1
+    signals = []
+
+    def add(points: int, label: str, words=()):
+        nonlocal score
+        score += points
+        signals.append({"points": points, "label": label, "words": list(words)})
+
     if has_company and not personal_email:
-        score += 1
-        reasons.append("business email")
+        add(1, "business email")
     if buying:
-        score += 2
-        reasons.append("buying intent in message")
+        add(2, "buying intent", buying)
     if referral:
-        score += 2
-        reasons.append("came through a referral")
-    if any(w in message for w in PARTNER_WORDS):
-        score += 1
-        reasons.append("partnership enquiry")
-    elif not buying and not referral and any(w in message for w in INTEREST_WORDS):
-        score += 1
-        reasons.append("shows interest but no clear need yet")
+        add(2, "referral", referral)
+    if partner:
+        add(1, "partnership enquiry", partner)
+    elif not buying and not referral and interest:
+        add(1, "some interest, no clear need yet", interest)
     if size >= 50:
-        score += 1
-        reasons.append(f"{size}+ staff")
+        add(1, f"{size}+ staff")
     if personal_email:
-        reasons.append("personal email")
-        if not too_short:
-            score += 1
+        add(0 if too_short else 1, "personal email, real question" if not too_short else "personal email")
     if too_short:
-        score -= 1
-        reasons.append("almost no detail")
+        add(-1, "almost no detail")
 
     score = max(1, min(5, score))
 
-    if any(w in message for w in PARTNER_WORDS):
+    if partner:
         category = "Partner"
-    elif not has_company and (personal_email or len(message.strip()) < 15):
-        category = "Spam / unclear" if len(message.strip()) < 15 else "Individual"
+    elif not has_company and (personal_email or too_short):
+        category = "Spam / unclear" if too_short else "Individual"
     elif size >= 50:
         category = "Enterprise"
     elif has_company:
@@ -85,8 +91,9 @@ def mock_score(lead: dict) -> dict:
     else:
         category = "Individual"
 
-    reason = ", ".join(reasons) if reasons else "no strong signals either way"
-    return {"category": category, "score": score, "reason": reason[0].upper() + reason[1:]}
+    labels = [sig["label"] for sig in signals if sig["points"] != 0 or "personal" in sig["label"]]
+    reason = ", ".join(labels) if labels else "no strong signals either way"
+    return {"category": category, "score": score, "reason": reason[0].upper() + reason[1:], "signals": signals}
 
 
 # --- LLM scorer (switched off until the client's criteria and API key exist) ---
@@ -100,6 +107,8 @@ SCORE_TOOL = {
             "category": {"type": "string", "enum": CATEGORIES},
             "score": {"type": "integer", "minimum": 1, "maximum": 5},
             "reason": {"type": "string", "description": "One short sentence."},
+            "key_phrases": {"type": "array", "items": {"type": "string"},
+                            "description": "Up to 4 short phrases copied exactly from the message that drove the score."},
         },
         "required": ["category", "score", "reason"],
     },

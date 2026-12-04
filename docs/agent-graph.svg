@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="470" viewBox="0 0 1280 470" font-family="Inter, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif" role="img" aria-label="Lead Scoring Agent LangGraph flow: Load, Duplicate check, Score, Validate, Save">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#94A3B8"/>
+    </marker>
+    <marker id="arrowAmber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#D97706"/>
+    </marker>
+    <marker id="arrowRed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#DC2626"/>
+    </marker>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#2563EB"/>
+    </marker>
+  </defs>
+
+  <rect width="1280" height="470" rx="20" fill="#FFFFFF"/>
+  <rect x="0.5" y="0.5" width="1279" height="469" rx="20" fill="none" stroke="#E5E7EB"/>
+
+  <!-- title -->
+  <rect x="40" y="34" width="34" height="34" rx="9" fill="#1D4ED8"/>
+  <path d="M48 45h18M51 51h12M55 57h4" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round"/>
+  <text x="86" y="50" font-size="20" font-weight="700" fill="#111827">Lead Scoring Agent</text>
+  <text x="86" y="70" font-size="13" fill="#4B5563">LangGraph flow · every lead passes through these 5 nodes</text>
+
+  <!-- START -->
+  <circle cx="58" cy="205" r="9" fill="#111827"/>
+  <text x="58" y="236" font-size="11" fill="#6B7280" text-anchor="middle" font-weight="600">START</text>
+  <line x1="70" y1="205" x2="104" y2="205" stroke="#94A3B8" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- node 1 Load -->
+  <rect x="110" y="160" width="180" height="90" rx="14" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="128" y="186" font-size="11" font-weight="700" fill="#64748B" letter-spacing=".06em">STEP 1</text>
+  <text x="128" y="210" font-size="18" font-weight="700" fill="#111827">Load</text>
+  <text x="128" y="232" font-size="12" fill="#4B5563">Excel / CSV · max 25 rows</text>
+  <line x1="290" y1="205" x2="324" y2="205" stroke="#94A3B8" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- node 2 Duplicate check -->
+  <rect x="330" y="160" width="180" height="90" rx="14" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="348" y="186" font-size="11" font-weight="700" fill="#64748B" letter-spacing=".06em">STEP 2</text>
+  <text x="348" y="210" font-size="18" font-weight="700" fill="#111827">Duplicate check</text>
+  <text x="348" y="232" font-size="12" fill="#4B5563">by email, list + same file</text>
+  <line x1="510" y1="205" x2="544" y2="205" stroke="#94A3B8" stroke-width="2" marker-end="url(#arrow)"/>
+  <!-- skipped exit -->
+  <line x1="420" y1="250" x2="420" y2="312" stroke="#D97706" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#arrowAmber)"/>
+  <rect x="336" y="318" width="168" height="34" rx="17" fill="#FFFBEB" stroke="#FCD34D"/>
+  <text x="420" y="340" font-size="12.5" font-weight="600" fill="#92400E" text-anchor="middle">Skipped: duplicate / no email</text>
+
+  <!-- node 3 Score (highlight) -->
+  <rect x="550" y="160" width="180" height="90" rx="14" fill="#EFF6FF" stroke="#2563EB" stroke-width="2"/>
+  <text x="568" y="186" font-size="11" font-weight="700" fill="#1D4ED8" letter-spacing=".06em">STEP 3 · AI</text>
+  <text x="568" y="210" font-size="18" font-weight="700" fill="#111827">Score</text>
+  <text x="568" y="232" font-size="12" fill="#1E3A8A">category · 1–5 · reason</text>
+  <line x1="730" y1="205" x2="764" y2="205" stroke="#94A3B8" stroke-width="2" marker-end="url(#arrow)"/>
+  <!-- scorer note -->
+  <line x1="640" y1="132" x2="640" y2="156" stroke="#93C5FD" stroke-width="1.5" stroke-dasharray="3 3"/>
+  <rect x="540" y="98" width="200" height="34" rx="17" fill="#FFFFFF" stroke="#BFDBFE"/>
+  <text x="640" y="120" font-size="12" font-weight="600" fill="#1D4ED8" text-anchor="middle">Mock rules  or  Claude / OpenAI</text>
+
+  <!-- node 4 Validate -->
+  <rect x="770" y="160" width="180" height="90" rx="14" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="788" y="186" font-size="11" font-weight="700" fill="#64748B" letter-spacing=".06em">STEP 4</text>
+  <text x="788" y="210" font-size="18" font-weight="700" fill="#111827">Validate</text>
+  <text x="788" y="232" font-size="12" fill="#4B5563">schema check (Pydantic)</text>
+  <line x1="950" y1="205" x2="984" y2="205" stroke="#94A3B8" stroke-width="2" marker-end="url(#arrow)"/>
+  <!-- retry loop back to score -->
+  <path d="M800 160 C 800 120, 700 120, 700 156" fill="none" stroke="#2563EB" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#arrowBlue)"/>
+  <text x="790" y="128" font-size="12" font-weight="600" fill="#1D4ED8">retry once</text>
+  <!-- needs review exit -->
+  <line x1="860" y1="250" x2="860" y2="312" stroke="#DC2626" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#arrowRed)"/>
+  <rect x="776" y="318" width="168" height="34" rx="17" fill="#FEF2F2" stroke="#FECACA"/>
+  <text x="860" y="340" font-size="12.5" font-weight="600" fill="#991B1B" text-anchor="middle">Still bad → needs review</text>
+
+  <!-- node 5 Save -->
+  <rect x="990" y="160" width="180" height="90" rx="14" fill="#ECFDF5" stroke="#34D399" stroke-width="1.5"/>
+  <text x="1008" y="186" font-size="11" font-weight="700" fill="#047857" letter-spacing=".06em">STEP 5</text>
+  <text x="1008" y="210" font-size="18" font-weight="700" fill="#111827">Save</text>
+  <text x="1008" y="232" font-size="12" fill="#065F46">results + per-lead log</text>
+  <line x1="1170" y1="205" x2="1204" y2="205" stroke="#94A3B8" stroke-width="2" marker-end="url(#arrow)"/>
+  <circle cx="1222" cy="205" r="9" fill="#111827"/>
+  <text x="1222" y="236" font-size="11" fill="#6B7280" text-anchor="middle" font-weight="600">END</text>
+  <!-- storage note -->
+  <line x1="1080" y1="250" x2="1080" y2="312" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="3 3"/>
+  <rect x="986" y="318" width="188" height="34" rx="17" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <text x="1080" y="340" font-size="12" font-weight="600" fill="#374151" text-anchor="middle">SQLite (demo) · Postgres (prod)</text>
+
+  <!-- safeguards strip -->
+  <rect x="40" y="388" width="1200" height="50" rx="12" fill="#F9FAFB" stroke="#E5E7EB"/>
+  <text x="62" y="418" font-size="13" font-weight="700" fill="#111827">Safeguards</text>
+  <text x="150" y="418" font-size="13" fill="#374151">Read-only: no email, CRM or web access   ·   AI sees company, size, message, email domain only   ·   Every step logged   ·   A person decides who to contact</text>
+</svg>
