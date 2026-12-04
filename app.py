@@ -1,7 +1,7 @@
 """Streamlit front end for the lead scoring agent.
 
 Pages (buttons across the top):
-  Leads     - "Call these next" cards, then the full list; tick rows to update many at once
+  Leads     - the scored list; tick rows to update many at once, tick one to see why it scored
   Import    - Excel/CSV upload, then watch the agent run step by step
   Activity  - the agent graph with the last run's numbers, and every lead it processed
 
@@ -131,25 +131,7 @@ def page_leads():
         ("To contact", len(todo), False),
     ]), unsafe_allow_html=True)
 
-    # Call these next
-    top = todo.head(3)
-    if len(top):
-        st.markdown('<div class="section">Call these next</div>', unsafe_allow_html=True)
-        cols = st.columns(3)
-        for col, lead in zip(cols, top.itertuples()):
-            with col.container(border=True):
-                st.markdown(ui.lead_card(lead.score, lead.name, lead.company, lead.reason, lead.signals),
-                            unsafe_allow_html=True)
-                st.caption(lead.email)
-                if st.button("Mark contacted", key=f"card_{lead.email}", width="stretch"):
-                    storage.set_contacted_many([lead.email], True)
-                    bump_table()
-                    st.rerun()
-    else:
-        st.success("Everyone has been contacted. Import new leads to keep going.")
-
     # Full list
-    st.markdown('<div class="section">All leads</div>', unsafe_allow_html=True)
     f = st.columns([3, 2, 2], vertical_alignment="bottom")
     q = f[0].text_input("Search", placeholder="Search name, company or email", label_visibility="collapsed")
     show = f[1].segmented_control("Show", ["All", "To contact", "Contacted"], default="All",

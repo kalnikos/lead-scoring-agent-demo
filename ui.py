@@ -16,7 +16,7 @@ SCORE_COLORS = {
 CSS = """
 <style>
 [data-testid='stSidebar'],[data-testid='stSidebarCollapsedControl']{display:none}
-.block-container{padding-top:1.4rem;max-width:1200px}
+.block-container{padding-top:4.5rem;max-width:1200px}
 .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:1.15rem;color:#111827}
 .brand-mark{width:34px;height:34px;border-radius:9px;background:#1D4ED8;display:flex;align-items:center;justify-content:center}
 .pill{display:inline-block;padding:3px 10px;border-radius:999px;font-size:.75rem;font-weight:600;margin-left:6px}

@@ -72,8 +72,7 @@ python agent.py
 Three buttons across the top:
 
 1. **Leads**
-   - **Call these next**: the top 3 uncontacted leads as cards, with the signals behind each score and a one-click "Mark contacted".
-   - **All leads**: colour-coded scores, filters, and tick boxes. Tick several rows to mark them contacted (or back to "to contact") in one go.
+   - Colour-coded scores, filters, and tick boxes. Tick several rows to mark them contacted (or back to "to contact") in one go.
    - Tick **one** lead to see *why* it got its score: the signals (`+2 buying intent`, `+1 80+ staff`…) and the original message with the trigger words highlighted.
 2. **Import**: upload a `.csv` or `.xlsx` (needs `name` and `email`; `company`, `company_size`, `message` help scoring), or click **Use sample file** (14 made-up leads with duplicates, a missing email and spam). Press **Run the agent** and watch each node light up as it works, with every lead's score appearing live.
 3. **Activity**: the agent graph with the numbers from the last run, then one table of every lead processed, with a progress bar (5/5 = saved, 2/5 = stopped at the duplicate check) and the result. Click a row for its step-by-step log.
