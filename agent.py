@@ -173,7 +173,7 @@ GRAPH = build_graph()
 
 
 def run_agent(incoming: list[dict], existing_emails: list[str]) -> AgentState:
-    run_id = datetime.now().strftime("%Y%m%d-%H%M%S")
+    run_id = datetime.now().strftime("%Y%m%d-%H%M%S-%f")  # unique per run
     return GRAPH.invoke({
         "incoming": incoming,
         "existing_emails": existing_emails,

@@ -105,6 +105,18 @@ def set_contacted(email: str, contacted: bool) -> None:
         con.execute("UPDATE leads SET contacted = ? WHERE email = ?", (int(contacted), email))
 
 
+def set_contacted_many(emails: list[str], contacted: bool) -> None:
+    with _conn() as con:
+        con.executemany("UPDATE leads SET contacted = ? WHERE email = ?",
+                        [(int(contacted), e) for e in emails])
+
+
+def get_all_log() -> pd.DataFrame:
+    with _conn() as con:
+        return pd.read_sql_query(
+            "SELECT id, run_id, time, step, detail, email FROM agent_log ORDER BY id", con)
+
+
 def get_log(email: str) -> pd.DataFrame:
     with _conn() as con:
         return pd.read_sql_query(

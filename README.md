@@ -59,9 +59,13 @@ python agent.py
 
 ## Using the app
 
-1. **Leads**: scored list, sorted by score, with filters and a "Contacted" tick box. Download as CSV.
-2. **Import**: upload a `.csv` or `.xlsx` (needs at least `name` and `email` columns; `company`, `company_size`, `message` help scoring). Try `sample_import.csv`: 2 of its rows are duplicates and get blocked.
-3. **Agent log**: pick a lead to see its steps, reason and full log.
+Three buttons across the top:
+
+1. **Leads**: the scored list, highest first. Filter by status or score, tick several rows and mark them all as contacted (or back to "to contact") in one click. Download as CSV.
+2. **Import**: upload a `.csv` or `.xlsx` (needs at least `name` and `email` columns; `company`, `company_size`, `message` help scoring). Rows whose email is already in the list are skipped. Try "Use sample file": 2 of its rows are duplicates.
+3. **Activity**: one table of every lead the agent processed, with a progress bar showing how far each got (5/5 = saved, 2/5 = stopped at the duplicate check) and the result. Click a row for its step-by-step log.
+
+The scoring mode, a short note on what the agent can and can't do, and "Reset demo data" are under **Settings**.
 
 ## Where the data is saved (demo)
 

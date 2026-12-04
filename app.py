@@ -1,13 +1,17 @@
 """Streamlit front end for the lead scoring agent.
 
-Pages: Leads (scored list), Import (Excel/CSV with duplicate blocking),
-Agent log (one lead's steps and log).
+Pages (buttons across the top):
+  Leads     - scored list; tick rows and update their status in one go
+  Import    - Excel/CSV upload with duplicate blocking
+  Activity  - one table showing every lead the agent processed and how far it got
 
 Data is kept in a small SQLite file (storage.py): it survives refreshes,
 is shared by all visitors and resets once a day.
 """
 
+import json
 import os
+from datetime import datetime
 
 import pandas as pd
 import streamlit as st
@@ -22,10 +26,16 @@ except Exception:
 
 import storage  # noqa: E402
 from agent import MAX_ROWS_PER_RUN, run_agent  # noqa: E402
-from scorers import CATEGORIES, get_scorer  # noqa: E402
+from scorers import get_scorer  # noqa: E402
 
-st.set_page_config(page_title="Lead Scoring Agent", layout="wide")
+st.set_page_config(page_title="Lead Scoring Agent", layout="wide", initial_sidebar_state="collapsed")
+st.markdown(
+    "<style>[data-testid='stSidebar'],[data-testid='stSidebarCollapsedControl']{display:none}"
+    ".block-container{padding-top:1.5rem;max-width:1200px}</style>",
+    unsafe_allow_html=True,
+)
 
+PAGES = ["Leads", "Import", "Activity"]
 REQUIRED = ["name", "email"]
 OPTIONAL = ["company", "company_size", "message", "received"]
 ALIASES = {
@@ -33,15 +43,14 @@ ALIASES = {
     "organisation": "company", "organization": "company", "company name": "company",
     "employees": "company_size", "size": "company_size", "notes": "message", "enquiry": "message",
 }
-STEPS = ["Load", "Duplicate check", "Score", "Validate", "Save"]
+STEP_ORDER = {"Load": 1, "Duplicate check": 2, "Score": 3, "Validate": 4, "Save": 5}
+STEP_LABEL = {1: "Loaded", 2: "Dup. check", 3: "Scored", 4: "Validated", 5: "Saved"}
 
 
 # ---------- optional password gate ----------
 def password_ok() -> bool:
     pw = os.getenv("APP_PASSWORD")
-    if not pw:
-        return True
-    if st.session_state.get("authed"):
+    if not pw or st.session_state.get("authed"):
         return True
     st.title("Lead Scoring Agent")
     entered = st.text_input("Password", type="password")
@@ -67,10 +76,6 @@ def normalise_columns(df: pd.DataFrame) -> pd.DataFrame:
     return df.fillna("")
 
 
-def leads_df() -> pd.DataFrame:
-    return storage.get_leads()
-
-
 def seed() -> None:
     """Load the sample leads through the agent, so they have scores and logs."""
     rows = normalise_columns(pd.read_csv("sample_leads.csv")).to_dict("records")
@@ -79,109 +84,143 @@ def seed() -> None:
     storage.save_run(run_agent(rows, []))
 
 
-storage.ensure_fresh(seed)  # creates the tables; resets once a day
+def stars(n: int) -> str:
+    n = int(n)
+    return "★" * n + "☆" * (5 - n)
 
+
+def run_time(run_id: str) -> str:
+    try:
+        return datetime.strptime(run_id[:15], "%Y%m%d-%H%M%S").strftime("%d %b %H:%M")
+    except (TypeError, ValueError):
+        return run_id or "–"
+
+
+storage.ensure_fresh(seed)  # creates the tables; resets once a day
 scorer_name, _ = get_scorer()
 
-# ---------- sidebar ----------
-with st.sidebar:
-    st.markdown("### Lead Scoring Agent")
-    page = st.radio("Go to", ["Leads", "Import", "Agent log"], label_visibility="collapsed")
-    st.divider()
+if "page" not in st.session_state:
+    st.session_state.page = "Leads"
+if "goto" in st.session_state:  # page change requested by an action (e.g. after import)
+    st.session_state.page = st.session_state.pop("goto")
+if "table_key" not in st.session_state:
+    st.session_state.table_key = 0
+
+# ---------- top bar ----------
+bar = st.columns([3, 4, 1], vertical_alignment="center")
+bar[0].markdown("#### Lead Scoring Agent")
+bar[1].segmented_control("Page", PAGES, key="page", label_visibility="collapsed")
+with bar[2].popover("Settings", use_container_width=True):
     if scorer_name == "llm":
-        st.success("Scoring mode: AI (LLM)")
+        st.success("Scoring: AI")
     else:
-        st.warning("Scoring mode: Mock (no AI calls)")
+        st.warning("Scoring: Mock rules (no AI calls)")
     st.caption("The agent only reads the leads you give it and writes scores. "
                "It never emails, calls or changes other systems.")
-    st.caption(f"Demo data is shared by everyone and resets daily (last reset {storage.get_meta('reset_at', '–')}).")
-    if st.button("Reset demo data"):
+    st.caption(f"Demo data is shared and resets daily. Last reset: {storage.get_meta('reset_at', '–')}")
+    if st.button("Reset demo data", use_container_width=True):
         storage.reset(seed)
+        st.session_state.table_key += 1
         st.rerun()
 
+if st.session_state.get("flash"):
+    st.success(st.session_state.pop("flash"))
 
-# ---------- Leads page ----------
+
+# ---------- Leads ----------
 def page_leads():
-    df = leads_df()
-    top = st.columns([3, 1])
-    top[0].title("Leads")
-    top[0].caption("Sorted by score. Contact the 5s first. Scores are suggestions; a person reviews before contacting anyone.")
+    df = storage.get_leads()
 
-    m = st.columns(4)
+    st.markdown("## Leads")
+    st.caption("Highest scores first. Tick leads, then mark them as contacted.")
+
+    m = st.columns(3)
     m[0].metric("Total leads", len(df))
-    m[1].metric("High priority (4–5)", int((df.score >= 4).sum()) if len(df) else 0)
-    m[2].metric("Not contacted", int((~df.contacted.astype(bool)).sum()) if len(df) else 0)
-    m[3].metric("Last scoring run", storage.get_meta("last_run", "–"))
+    m[1].metric("High priority (4–5)", int((df.score >= 4).sum()))
+    m[2].metric("To contact", int((~df.contacted).sum()))
 
-    f = st.columns([3, 2, 2, 2])
-    q = f[0].text_input("Search", placeholder="Name, company or email")
-    cat = f[1].selectbox("Category", ["All categories"] + CATEGORIES)
-    sc = f[2].selectbox("Score", ["Any score", "4–5 only", "3", "1–2"])
-    stt = f[3].selectbox("Status", ["All", "Not contacted", "Contacted"])
+    f = st.columns([3, 2, 2], vertical_alignment="bottom")
+    q = f[0].text_input("Search", placeholder="Search name, company or email", label_visibility="collapsed")
+    show = f[1].segmented_control("Show", ["All", "To contact", "Contacted"], default="All",
+                                  label_visibility="collapsed") or "All"
+    score_f = f[2].segmented_control("Score", ["All", "4–5", "3", "1–2"], default="All",
+                                     label_visibility="collapsed") or "All"
 
-    view = df.copy()
+    view = df
     if q:
         hay = (view.name + " " + view.company + " " + view.email).str.lower()
         view = view[hay.str.contains(q.lower(), regex=False)]
-    if cat != "All categories":
-        view = view[view.category == cat]
-    if sc == "4–5 only":
+    if show == "To contact":
+        view = view[~view.contacted]
+    elif show == "Contacted":
+        view = view[view.contacted]
+    if score_f == "4–5":
         view = view[view.score >= 4]
-    elif sc == "3":
+    elif score_f == "3":
         view = view[view.score == 3]
-    elif sc == "1–2":
+    elif score_f == "1–2":
         view = view[view.score <= 2]
-    if stt == "Not contacted":
-        view = view[~view.contacted.astype(bool)]
-    elif stt == "Contacted":
-        view = view[view.contacted.astype(bool)]
-    view = view.sort_values(["score", "received"], ascending=[False, False])
+    view = view.sort_values(["score", "name"], ascending=[False, True]).reset_index(drop=True)
 
-    edited = st.data_editor(
-        view[["score", "name", "company", "email", "category", "reason", "received", "contacted"]],
+    table = pd.DataFrame({
+        "Score": view.score.map(stars),
+        "Name": view.name,
+        "Company": view.company.replace("", "–"),
+        "Status": view.contacted.map({True: "✅ Contacted", False: "To contact"}),
+        "Why": view.reason,
+        "Type": view.category,
+        "Email": view.email,
+    })
+
+    event = st.dataframe(
+        table,
         hide_index=True,
         width="stretch",
-        disabled=["score", "name", "company", "email", "category", "reason", "received"],
+        on_select="rerun",
+        selection_mode="multi-row",
+        key=f"leads_table_{st.session_state.table_key}",
         column_config={
-            "score": st.column_config.NumberColumn("Score", format="%d ⭐", width="small"),
-            "reason": st.column_config.TextColumn("Why this score", width="large"),
-            "contacted": st.column_config.CheckboxColumn("Contacted"),
+            "Score": st.column_config.TextColumn("Score", width=96),
+            "Status": st.column_config.TextColumn("Status", width=110),
+            "Why": st.column_config.TextColumn("Why this score", width=300),
         },
-        key="leads_editor",
     )
-    # write the contacted ticks back
-    changed = edited.contacted.astype(bool) != view.contacted.astype(bool)
-    if changed.any():
-        for idx in edited.index[changed]:
-            storage.set_contacted(view.at[idx, "email"], bool(edited.at[idx, "contacted"]))
+    picked = view.iloc[event.selection.rows].email.tolist() if event.selection.rows else []
+
+    a = st.columns([2, 2, 2, 3], vertical_alignment="center")
+    a[0].markdown(f"**{len(picked)} selected**" if picked else "Tick rows to update them")
+    if a[1].button("Mark as contacted", type="primary", disabled=not picked, use_container_width=True):
+        storage.set_contacted_many(picked, True)
+        st.session_state.table_key += 1  # clears the ticks
         st.rerun()
+    if a[2].button("Mark as to contact", disabled=not picked, use_container_width=True):
+        storage.set_contacted_many(picked, False)
+        st.session_state.table_key += 1
+        st.rerun()
+    a[3].download_button("Download CSV", df.to_csv(index=False).encode("utf-8"),
+                         "scored_leads.csv", "text/csv", use_container_width=True)
 
-    st.download_button("Download results (CSV)", df.to_csv(index=False).encode("utf-8"),
-                       "scored_leads.csv", "text/csv")
 
-
-# ---------- Import page ----------
+# ---------- Import ----------
 def page_import():
-    st.title("Import leads")
-    st.caption("Upload an Excel or CSV export. Rows whose email is already in your list are blocked automatically. "
-               f"Up to {MAX_ROWS_PER_RUN} rows per run.")
-    st.info("Demo only: please use test data, not real customer details. "
-            "Everything here is visible to other visitors and deleted at the daily reset.")
+    st.markdown("## Import leads")
+    st.caption(f"Excel or CSV, up to {MAX_ROWS_PER_RUN} rows. Emails already in your list are skipped.")
+    st.info("Demo only: please use test data. Everything here is visible to other visitors and deleted daily.")
 
-    up = st.file_uploader("Excel or CSV file", type=["csv", "xlsx"])
-    use_sample = st.button("Or use the sample import file")
-    if use_sample:
+    c = st.columns([3, 1], vertical_alignment="bottom")
+    up = c[0].file_uploader("File", type=["csv", "xlsx"], label_visibility="collapsed")
+    if c[1].button("Use sample file", use_container_width=True):
         st.session_state.import_name = "sample_import.csv"
         st.session_state.import_df = pd.read_csv("sample_import.csv")
-    elif up is not None:
+    elif up is not None and st.session_state.get("import_name") != up.name:
         st.session_state.import_name = up.name
         st.session_state.import_df = pd.read_excel(up) if up.name.endswith(".xlsx") else pd.read_csv(up)
 
-    if "import_df" not in st.session_state:
+    if st.session_state.get("import_df") is None:
         return
 
     raw = normalise_columns(st.session_state.import_df)
-    missing = [c for c in REQUIRED if c not in raw.columns]
+    missing = [col for col in REQUIRED if col not in raw.columns]
     if missing:
         st.error(f"Missing column(s): {', '.join(missing)}. Rename them in the file and upload again.")
         return
@@ -190,68 +229,114 @@ def page_import():
     seen, statuses = set(existing), []
     for e in raw.email.astype(str).str.strip().str.lower():
         if not e or "@" not in e:
-            statuses.append("Blocked – missing email")
+            statuses.append("Skipped – no email")
         elif e in seen:
-            statuses.append("Blocked – email already exists")
+            statuses.append("Skipped – already in list")
         else:
             seen.add(e)
             statuses.append("New")
-    preview = raw.assign(status=statuses)
     n_new = statuses.count("New")
 
-    c = st.columns(3)
-    c[0].metric("Rows found", len(raw))
-    c[1].metric("New leads", n_new)
-    c[2].metric("Blocked", len(raw) - n_new)
-
-    st.subheader(f"Preview · {st.session_state.import_name}")
-    st.dataframe(preview[["name", "company", "email", "status"]], hide_index=True, width="stretch")
+    st.markdown(f"**{st.session_state.import_name}** · {len(raw)} rows · "
+                f"**{n_new} new** · {len(raw) - n_new} skipped")
+    st.dataframe(raw.assign(Status=statuses)[["name", "company", "email", "Status"]]
+                 .rename(columns=str.capitalize),
+                 hide_index=True, width="stretch")
 
     if n_new == 0:
         st.info("Nothing new to import.")
         return
-    to_run = min(n_new, MAX_ROWS_PER_RUN)
-    if st.button(f"Import & score {to_run} new leads", type="primary"):
+    if st.button(f"Score {min(n_new, MAX_ROWS_PER_RUN)} new leads", type="primary"):
         rows = raw.to_dict("records")
         for i, r in enumerate(rows, start=2):
             r["_row"], r["_source"] = i, st.session_state.import_name
         with st.spinner("Agent running…"):
             out = run_agent(rows, list(existing))
         storage.save_run(out)
-        del st.session_state["import_df"]
-        st.success(f"Scored {len(out['results'])} new leads, skipped {len(out['blocked'])}. See the Leads page.")
+        st.session_state.import_df = None
+        st.session_state.flash = f"Scored {len(out['results'])} new leads, skipped {len(out['blocked'])}."
+        st.session_state.goto = "Leads"
+        st.session_state.table_key += 1
+        st.rerun()
 
 
-# ---------- Agent log page ----------
-def page_log():
-    st.title("Agent log")
-    df = leads_df().sort_values("score", ascending=False)
-    if df.empty:
-        st.info("No leads yet.")
+# ---------- Activity ----------
+def build_activity() -> pd.DataFrame:
+    log = storage.get_all_log()
+    if log.empty:
+        return pd.DataFrame()
+    leads = storage.get_leads().set_index("email")
+    rows = []
+    for (run_id, email), g in log.groupby(["run_id", "email"], sort=False):
+        reached = max(STEP_ORDER.get(s, 0) for s in g.step)
+        details = " ".join(g.detail)
+        if "Blocked: email already" in details:
+            outcome, reached = "Skipped – already in list", 2
+        elif "Blocked: missing" in details:
+            outcome, reached = "Skipped – no email", 2
+        elif "Flagged for human review" in details:
+            outcome = "⚠️ Needs review"
+        elif reached == 5:
+            score = ""
+            for d in g[g.step == "Score"].detail:
+                try:
+                    score = json.loads(d.split("→", 1)[1]).get("score", "")
+                except (IndexError, ValueError, AttributeError):
+                    pass
+            outcome = f"Scored {score}" if score != "" else "Scored"
+        else:
+            outcome = "In progress"
+        name = leads.name.get(email, "") if email else ""
+        rows.append({
+            "When": run_time(run_id),
+            "Lead": name or (email or "(no email)"),
+            "Email": email or "–",
+            "Progress": reached,
+            "Stage": STEP_LABEL.get(reached, "–"),
+            "Result": outcome,
+            "_run": run_id,
+            "_first": g.id.min(),
+        })
+    return pd.DataFrame(rows).sort_values(["_run", "_first"], ascending=[False, True]).reset_index(drop=True)
+
+
+def page_activity():
+    st.markdown("## Agent activity")
+    st.caption("Every lead the agent has processed, newest first. Each lead goes through "
+               "5 steps: load → duplicate check → score → validate → save.")
+
+    act = build_activity()
+    if act.empty:
+        st.info("Nothing processed yet.")
         return
-    labels = [f"{r.score} · {r.name} ({r.email})" for r in df.itertuples()]
-    choice = st.selectbox("Lead", labels)
-    lead = df.iloc[labels.index(choice)]
 
-    left, right = st.columns([2, 1])
-    with left:
-        st.subheader(f"{lead['name']} · score {lead['score']}")
-        st.caption(f"{lead['company'] or 'No company'} · {lead['email']} · {lead['category']}")
-        st.markdown(f"**Why this score:** {lead['reason']}")
-        if lead.get("status") == "needs review":
-            st.warning("The agent could not score this lead reliably. Check it by hand.")
+    m = st.columns(4)
+    m[0].metric("Processed", len(act))
+    m[1].metric("Scored", int(act.Result.str.startswith("Scored").sum()))
+    m[2].metric("Skipped", int(act.Result.str.startswith("Skipped").sum()))
+    m[3].metric("Need review", int(act.Result.str.contains("review").sum()))
 
-        st.markdown("**Agent steps**")
-        st.markdown(" → ".join(f"`{s}`" for s in STEPS))
+    event = st.dataframe(
+        act.drop(columns=["_run", "_first"]),
+        hide_index=True,
+        width="stretch",
+        on_select="rerun",
+        selection_mode="single-row",
+        key="activity_table",
+        column_config={
+            "Progress": st.column_config.ProgressColumn("Progress", min_value=0, max_value=5, format="%d / 5"),
+        },
+    )
 
-        entries = storage.get_log(lead["email"])
-        st.markdown(f"**Run log** · run {lead.get('run_id', '–')} · scorer {scorer_name}")
-        st.dataframe(entries[["time", "step", "detail"]], hide_index=True, width="stretch")
-    with right:
-        st.markdown("**Original lead data**")
-        for field in ["company_size", "message", "received"]:
-            st.markdown(f"<small>{field.replace('_', ' ').title()}</small><br>{lead.get(field, '') or '–'}",
-                        unsafe_allow_html=True)
+    if event.selection.rows:
+        row = act.iloc[event.selection.rows[0]]
+        steps = storage.get_log(row.Email if row.Email != "–" else "")
+        steps = steps[steps.run_id == row._run]
+        st.markdown(f"**Step log · {row.Lead} · {row.When}**")
+        st.dataframe(steps[["time", "step", "detail"]].rename(columns=str.capitalize),
+                     hide_index=True, width="stretch")
+    else:
+        st.caption("Click a row to see its step-by-step log.")
 
 
-{"Leads": page_leads, "Import": page_import, "Agent log": page_log}[page]()
+{"Leads": page_leads, "Import": page_import, "Activity": page_activity}[st.session_state.page or "Leads"]()
