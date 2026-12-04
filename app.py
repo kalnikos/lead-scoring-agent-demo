@@ -102,6 +102,8 @@ def bump_table() -> None:
 storage.ensure_fresh(seed)  # creates the tables; resets once a day
 scorer_name, _ = get_scorer()
 st.session_state.setdefault("page", "Leads")
+if "goto" in st.session_state:  # page change requested from the pop-up
+    st.session_state.page = st.session_state.pop("goto")
 st.session_state.setdefault("table_key", 0)
 
 # ---------- top bar ----------
@@ -215,7 +217,8 @@ def live_run(rows: list[dict], existing: set[str]) -> dict:
     graph_box = st.empty()
 
     def draw():
-        graph_box.markdown(ui.graph(status, text, extra["skipped"], extra["review"]), unsafe_allow_html=True)
+        graph_box.markdown(ui.graph(status, text, extra["skipped"], extra["review"], compact=True),
+                           unsafe_allow_html=True)
 
     draw()
     with st.status("Agent running…", expanded=True) as box:
@@ -241,6 +244,43 @@ def live_run(rows: list[dict], existing: set[str]) -> dict:
         box.update(label=f"Done: {len(out['results'])} new leads scored, {len(out['blocked'])} skipped",
                    state="complete", expanded=False)
     return out
+
+
+@st.dialog("AI agent", width="large")
+def agent_dialog():
+    """Pop-up that runs the agent once and shows each step live, then a summary."""
+    res = st.session_state.get("dialog_result")
+    if res is None:
+        raw = normalise_columns(st.session_state.import_df)
+        rows = raw.to_dict("records")
+        for i, r in enumerate(rows, start=2):
+            r["_row"], r["_source"] = i, st.session_state.import_name
+        out = live_run(rows, set(e.lower() for e in storage.existing_emails()))
+        storage.save_run(out)
+        bump_table()
+        res = {"scored": len(out["results"]), "skipped": len(out["blocked"]), "counts": out["counts"],
+               "top": sorted(({"name": str(r.get("name", "")), "score": r["score"], "reason": r["reason"]}
+                              for r in out["results"]), key=lambda x: -x["score"])[:3]}
+        st.session_state.dialog_result = res
+        st.session_state.last_import = res
+        st.session_state.import_df = None
+    else:  # the pop-up reruns when a button inside it is clicked: show the result, don't run again
+        st.markdown(ui.graph({k: "done" for k, _ in ui.GRAPH_STEPS}, summary_text(res["counts"]),
+                             res["counts"].get("skipped"), res["counts"].get("review"), compact=True),
+                    unsafe_allow_html=True)
+        st.success(f"Scored {res['scored']} new leads, skipped {res['skipped']}.")
+
+    if res["top"]:
+        st.markdown("**Best new leads**")
+        for t in res["top"]:
+            st.markdown(f'{ui.badge(t["score"], 26)} &nbsp;<b>{t["name"]}</b> '
+                        f'<span style="color:#4B5563">· {t["reason"]}</span>', unsafe_allow_html=True)
+    b = st.columns(2)
+    if b[0].button("See your leads →", type="primary", width="stretch"):
+        st.session_state.goto = "Leads"
+        st.rerun()
+    if b[1].button("Close", width="stretch"):
+        st.rerun()
 
 
 def summary_text(counts: dict) -> dict:
@@ -272,21 +312,6 @@ def page_import():
         st.session_state.import_df = pd.read_excel(up) if up.name.endswith(".xlsx") else pd.read_csv(up)
         st.session_state.last_import = None
     st.caption("Demo only: please use test data. Everything here is visible to other visitors and deleted daily.")
-
-    if st.session_state.pop("run_now", False) and st.session_state.get("import_df") is not None:
-        raw = normalise_columns(st.session_state.import_df)
-        rows = raw.to_dict("records")
-        for i, r in enumerate(rows, start=2):
-            r["_row"], r["_source"] = i, st.session_state.import_name
-        out = live_run(rows, set(e.lower() for e in storage.existing_emails()))
-        storage.save_run(out)
-        bump_table()
-        st.session_state.import_df = None
-        st.session_state.last_import = {"scored": len(out["results"]), "skipped": len(out["blocked"]),
-                                        "counts": out["counts"]}
-        st.success(f"Scored {len(out['results'])} new leads, skipped {len(out['blocked'])}.")
-        st.button("See your leads →", type="primary", on_click=go, args=("Leads",), key="see_leads_live")
-        return
 
     if st.session_state.get("last_import"):
         res = st.session_state.last_import
@@ -332,8 +357,8 @@ def page_import():
         st.info("Nothing new to import.")
         return
     if st.button(f"Run the agent on {min(n_new, MAX_ROWS_PER_RUN)} new leads", type="primary"):
-        st.session_state.run_now = True  # next rerun shows the live view at the top
-        st.rerun()
+        st.session_state.dialog_result = None
+        agent_dialog()
 
 
 # ---------- Activity ----------

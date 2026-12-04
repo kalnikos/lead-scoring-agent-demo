@@ -52,6 +52,8 @@ CSS = """
 .gside.skip{background:#FEF3C7;color:#92400E}.gside.review{background:#FEE2E2;color:#991B1B}
 .gend{width:12px;height:12px;border-radius:50%;background:#111827;margin-top:25px}
 .gcap{font-size:.78rem;color:#6B7280;margin-top:4px}
+.graph.compact .gnode{width:118px;padding:8px 10px}.graph.compact .t{font-size:.85rem}
+.graph.compact .c{font-size:.72rem}.graph.compact .garrow{width:20px;height:56px}
 </style>
 """
 
@@ -114,9 +116,12 @@ GRAPH_STEPS = [("load", "Load"), ("dedupe", "Duplicate check"), ("score", "Score
 
 
 def graph(status: dict[str, str], text: dict[str, str], skipped: int | None = None,
-          review: int | None = None, caption: str = "") -> str:
+          review: int | None = None, caption: str = "", compact: bool = False) -> str:
     """The LangGraph flow as boxes. status[node] is 'pending' | 'active' | 'done'."""
-    parts = ['<div class="graph"><div class="gend" title="start"></div><div class="garrow">→</div>']
+    if compact:  # narrower version for the pop-up, without start/end dots
+        parts = ['<div class="graph compact">']
+    else:
+        parts = ['<div class="graph"><div class="gend" title="start"></div><div class="garrow">→</div>']
     for i, (key, label) in enumerate(GRAPH_STEPS, start=1):
         st = status.get(key, "pending")
         node = (f'<div class="gnode {st}"><div class="n">STEP {i}</div><div class="t">{label}</div>'
@@ -127,8 +132,9 @@ def graph(status: dict[str, str], text: dict[str, str], skipped: int | None = No
         if key == "validate" and review:
             side = f'<span class="gside review">↳ {review} to review</span>'
         parts.append(f'<div class="gcol">{node}{side}</div>')
-        parts.append('<div class="garrow">→</div>')
-    parts.append('<div class="gend" title="end"></div></div>')
+        if not (compact and i == len(GRAPH_STEPS)):
+            parts.append('<div class="garrow">→</div>')
+    parts.append('</div>' if compact else '<div class="gend" title="end"></div></div>')
     if caption:
         parts.append(f'<div class="gcap">{html.escape(caption)}</div>')
     return "".join(parts)
