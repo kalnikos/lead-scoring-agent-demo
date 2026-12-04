@@ -3,7 +3,8 @@
 Pages: Leads (scored list), Import (Excel/CSV with duplicate blocking),
 Agent log (one lead's steps and log).
 
-Data lives in the browser session only (no database yet).
+Data is kept in a small SQLite file (storage.py): it survives refreshes,
+is shared by all visitors and resets once a day.
 """
 
 import os
@@ -19,6 +20,7 @@ try:
 except Exception:
     pass
 
+import storage  # noqa: E402
 from agent import MAX_ROWS_PER_RUN, run_agent  # noqa: E402
 from scorers import CATEGORIES, get_scorer  # noqa: E402
 
@@ -66,31 +68,18 @@ def normalise_columns(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def leads_df() -> pd.DataFrame:
-    return st.session_state.leads
-
-
-def add_results(out: dict) -> None:
-    new = pd.DataFrame(out["results"])
-    if not new.empty:
-        keep = ["score", "name", "company", "email", "company_size", "message",
-                "category", "reason", "received", "contacted", "status", "run_id"]
-        new = new[[c for c in keep if c in new.columns]]
-        st.session_state.leads = pd.concat([leads_df(), new], ignore_index=True)
-    st.session_state.log.extend({**e, "run_id": out["run_id"]} for e in out["log"])
-    st.session_state.last_run = out["run_id"]
+    return storage.get_leads()
 
 
 def seed() -> None:
-    st.session_state.leads = pd.DataFrame()
-    st.session_state.log = []
+    """Load the sample leads through the agent, so they have scores and logs."""
     rows = normalise_columns(pd.read_csv("sample_leads.csv")).to_dict("records")
     for i, r in enumerate(rows, start=2):
         r["_row"], r["_source"] = i, "sample_leads.csv"
-    add_results(run_agent(rows, []))
+    storage.save_run(run_agent(rows, []))
 
 
-if "leads" not in st.session_state:
-    seed()
+storage.ensure_fresh(seed)  # creates the tables; resets once a day
 
 scorer_name, _ = get_scorer()
 
@@ -105,8 +94,9 @@ with st.sidebar:
         st.warning("Scoring mode: Mock (no AI calls)")
     st.caption("The agent only reads the leads you give it and writes scores. "
                "It never emails, calls or changes other systems.")
+    st.caption(f"Demo data is shared by everyone and resets daily (last reset {storage.get_meta('reset_at', '–')}).")
     if st.button("Reset demo data"):
-        seed()
+        storage.reset(seed)
         st.rerun()
 
 
@@ -121,7 +111,7 @@ def page_leads():
     m[0].metric("Total leads", len(df))
     m[1].metric("High priority (4–5)", int((df.score >= 4).sum()) if len(df) else 0)
     m[2].metric("Not contacted", int((~df.contacted.astype(bool)).sum()) if len(df) else 0)
-    m[3].metric("Last scoring run", st.session_state.get("last_run", "–"))
+    m[3].metric("Last scoring run", storage.get_meta("last_run", "–"))
 
     f = st.columns([3, 2, 2, 2])
     q = f[0].text_input("Search", placeholder="Name, company or email")
@@ -160,8 +150,10 @@ def page_leads():
         key="leads_editor",
     )
     # write the contacted ticks back
-    if not edited.contacted.astype(bool).equals(view.contacted.astype(bool)):
-        st.session_state.leads.loc[edited.index, "contacted"] = edited.contacted
+    changed = edited.contacted.astype(bool) != view.contacted.astype(bool)
+    if changed.any():
+        for idx in edited.index[changed]:
+            storage.set_contacted(view.at[idx, "email"], bool(edited.at[idx, "contacted"]))
         st.rerun()
 
     st.download_button("Download results (CSV)", df.to_csv(index=False).encode("utf-8"),
@@ -173,6 +165,8 @@ def page_import():
     st.title("Import leads")
     st.caption("Upload an Excel or CSV export. Rows whose email is already in your list are blocked automatically. "
                f"Up to {MAX_ROWS_PER_RUN} rows per run.")
+    st.info("Demo only: please use test data, not real customer details. "
+            "Everything here is visible to other visitors and deleted at the daily reset.")
 
     up = st.file_uploader("Excel or CSV file", type=["csv", "xlsx"])
     use_sample = st.button("Or use the sample import file")
@@ -192,7 +186,7 @@ def page_import():
         st.error(f"Missing column(s): {', '.join(missing)}. Rename them in the file and upload again.")
         return
 
-    existing = set(leads_df().email.str.lower()) if len(leads_df()) else set()
+    existing = set(e.lower() for e in storage.existing_emails())
     seen, statuses = set(existing), []
     for e in raw.email.astype(str).str.strip().str.lower():
         if not e or "@" not in e:
@@ -223,7 +217,7 @@ def page_import():
             r["_row"], r["_source"] = i, st.session_state.import_name
         with st.spinner("Agent running…"):
             out = run_agent(rows, list(existing))
-        add_results(out)
+        storage.save_run(out)
         del st.session_state["import_df"]
         st.success(f"Scored {len(out['results'])} new leads, skipped {len(out['blocked'])}. See the Leads page.")
 
@@ -250,10 +244,9 @@ def page_log():
         st.markdown("**Agent steps**")
         st.markdown(" → ".join(f"`{s}`" for s in STEPS))
 
-        entries = [e for e in st.session_state.log if e["email"] == lead["email"]]
+        entries = storage.get_log(lead["email"])
         st.markdown(f"**Run log** · run {lead.get('run_id', '–')} · scorer {scorer_name}")
-        st.dataframe(pd.DataFrame(entries)[["time", "step", "detail"]] if entries else pd.DataFrame(),
-                     hide_index=True, width="stretch")
+        st.dataframe(entries[["time", "step", "detail"]], hide_index=True, width="stretch")
     with right:
         st.markdown("**Original lead data**")
         for field in ["company_size", "message", "received"]:

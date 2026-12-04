@@ -22,7 +22,7 @@ load → duplicate check → score → validate → save
 | Duplicate check | Blocks rows whose email is already in the list, or appears twice in the file |
 | Score | Mock rules (default) or Claude / OpenAI via a forced tool call |
 | Validate | Checks every result against a schema; retries once, then flags it for a person |
-| Save | Adds results to the list and writes a per-lead log |
+| Save | Saves results and a per-lead log to the database |
 
 ### Safeguards
 - **Read and write only.** The agent can read the leads it is given and return scores. It has no access to email, CRMs or the internet, so it can't act outside its job.
@@ -63,7 +63,19 @@ python agent.py
 2. **Import**: upload a `.csv` or `.xlsx` (needs at least `name` and `email` columns; `company`, `company_size`, `message` help scoring). Try `sample_import.csv`: 2 of its rows are duplicates and get blocked.
 3. **Agent log**: pick a lead to see its steps, reason and full log.
 
-Data lives in your browser session only. Refreshing or "Reset demo data" starts over.
+## Where the data is saved (demo)
+
+The demo keeps everything in one small **SQLite file** on the server (`data/demo.db`, see `storage.py`):
+
+| | |
+|---|---|
+| Survives page refresh / new tab | Yes |
+| Shared between visitors | Yes, everyone sees the same list |
+| Resets | Automatically once a day, on "Reset demo data", and whenever the host restarts the app |
+| In Git | No, `data/` is ignored |
+
+Tables: `leads` (one row per email, which is unique), `agent_log` (every step for every lead), `meta` (last run, last reset).
+The Import page asks visitors to use test data only, because the list is visible to everyone.
 
 ## Deploy (Streamlit Community Cloud, free)
 
@@ -80,10 +92,53 @@ APP_PASSWORD = "..."
 
 Set a monthly spend limit in your AI provider's console before turning AI mode on in a public app.
 
+## Going to production
+
+The demo is built to show the flow. Before real leads go through it, this needs to change:
+
+### 1. Data storage
+- **Replace SQLite with a managed Postgres** (e.g. Supabase, Neon, AWS RDS, Azure Database), in a UK/EU region. `storage.py` is the only file that talks to the database, so this is a contained change.
+- **Remove the daily reset** and the "Reset demo data" button.
+- Turn on **automatic backups** and test a restore once.
+- Keep `leads.email` unique (that is what blocks duplicates) and add indexes on `score` and `contacted`.
+
+### 2. Access and accounts
+- **Real login** (e.g. Microsoft / Google sign-in, or the client's SSO) instead of the shared `APP_PASSWORD`.
+- Record **who** marked a lead as contacted, and **when**.
+- Separate data per client or team if more than one company uses it.
+
+### 3. Personal data (UK GDPR)
+- Leads are personal data. Agree the **lawful basis** and a **retention period** with the client (e.g. delete or anonymise unconverted leads after 12 months) and automate it.
+- Sign the AI provider's **data processing agreement** and use an account where API data is **not used for training**.
+- Keep the current rule of sending the AI **only what it needs** (company, size, message, email domain), never names or phone numbers.
+- Logs should not hold more personal data than needed; give them their own retention period.
+- Support **deleting one person's data** on request (all tables).
+
+### 4. Hosting
+- Move off the free tier to an **always-on host** (Streamlit in Snowflake, Render paid, Azure App Service, AWS, etc.) so there is no sleep and no data wiped on restart.
+- Keep API keys in the host's **secret store**, never in code or Git.
+- Put the database and app in the **same region**.
+
+### 5. Getting leads in automatically
+- Replace manual Excel uploads with a **scheduled or event-driven pull** from where leads arrive (CRM, web form, inbox), read-only.
+- Keep the import page for one-off files.
+- Optional: alert the team (email / Slack / Teams) when a **5** comes in.
+
+### 6. AI scoring
+- Switch `SCORER_MODE=llm` and write the client's real **scoring criteria** into `SCORING_CRITERIA` (or a settings page).
+- **Test before trusting it**: score 50–100 past leads whose outcome is known and compare with what actually converted. Adjust the criteria until the ranking matches reality.
+- **Cost controls**: monthly spend limit in the provider console, `MAX_ROWS_PER_RUN`, a small/fast model by default.
+- Keep the **schema check, single retry and human-review flag** exactly as they are.
+- Record the **model name and criteria version** with every score, so changes can be traced.
+
+### 7. Reliability
+- **Automated tests** for the duplicate check, the validator and the mock scorer, run on every push (GitHub Actions).
+- **Error monitoring** (e.g. Sentry) and an alert if a run fails or the AI provider is down. Leads should still be saved and marked "needs review" in that case.
+- Process large imports in the background instead of in the web request.
+
 ## Ideas for version 2
 
-- Real persistence (Postgres) instead of the browser session
-- Pull leads straight from the CRM or web form, on a schedule
-- Learn from outcomes: compare scores with which leads actually converted
-- Per-user accounts and an audit trail of who contacted whom
-- Email or Slack alert when a 5 comes in
+- Learn from outcomes: compare scores with which leads actually converted, and suggest better criteria
+- Dashboard of lead quality by source and week
+- Assign leads to team members
+- Two-way CRM sync (write the score back, only after the client approves)
