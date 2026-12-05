@@ -67,6 +67,24 @@ Command line only (no UI):
 python agent.py
 ```
 
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest -q
+```
+
+27 tests in `tests/test_agent.py`, no API key needed (they always run in mock mode on a temporary database). They cover:
+
+- **Scoring**: strong, spam, partner and personal-email leads; every input (empty, very long, formula-looking, "ignore all previous instructions") still gives a valid score
+- **Duplicate check**: already in the list, different case and spaces, same email twice in one file, missing or invalid email, the row limit per run
+- **Safety net**: bad AI output is retried once and then flagged for review; a crashing scorer or a broken UI callback never stops the run
+- **Logging**: every saved lead has all five steps logged, and live events follow the graph order
+- **Storage**: save and read back, mark many as contacted, no duplicate emails in the database, reset
+- **Sample generator**: every batch contains the awkward cases and runs cleanly through the agent
+
+They also run automatically on GitHub (Actions) on every push.
+
 ## Using the app
 
 Three buttons across the top:
